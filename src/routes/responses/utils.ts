@@ -37,8 +37,11 @@ export const hasVisionInput = (payload: ResponsesPayload): boolean => {
 export const resolveResponsesCompactThreshold = (
   maxPromptTokens?: number,
 ): number => {
+  // Cap to 50000 regardless of max_prompt_tokens if the model exceeds it significantly
   if (typeof maxPromptTokens === "number" && maxPromptTokens > 0) {
-    return Math.floor(maxPromptTokens * 0.9)
+    const threshold = Math.floor(maxPromptTokens * 0.9)
+    // limit to 50000 maximum to prevent upstream 413
+    return Math.min(threshold, 50000)
   }
 
   return 50000
@@ -75,6 +78,11 @@ export const compactInputByLatestCompaction = (
 ): void => {
   if (!Array.isArray(payload.input) || payload.input.length === 0) {
     return
+  }
+
+  // Enforce a hard cap on message length if it exceeds limits even without compaction items
+  if (payload.input.length > 500) {
+    payload.input = payload.input.slice(-500)
   }
 
   const latestCompactionMessageIndex = getLatestCompactionMessageIndex(

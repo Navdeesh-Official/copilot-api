@@ -222,6 +222,18 @@ export const prepareMessagesApiPayload = (
   payload: AnthropicMessagesPayload,
   selectedModel?: Model,
 ): void => {
+  // Prune history to limit payload size if it is too large
+  if (payload.messages.length > 500) {
+    // Ensure the first message is a user message after slice for some models
+    let sliceIndex = payload.messages.length - 500
+    while (
+      sliceIndex < payload.messages.length
+      && payload.messages[sliceIndex].role !== "user"
+    ) {
+      sliceIndex++
+    }
+    payload.messages = payload.messages.slice(sliceIndex)
+  }
   stripCacheControl(payload)
   filterAssistantThinkingBlocks(payload)
 

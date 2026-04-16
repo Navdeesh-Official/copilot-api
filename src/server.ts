@@ -1,4 +1,5 @@
 import { Hono } from "hono"
+import { bodyLimit } from "hono/body-limit"
 import { cors } from "hono/cors"
 import { logger } from "hono/logger"
 import { readFileSync } from "node:fs"
@@ -20,6 +21,15 @@ export const server = new Hono()
 server.use(traceIdMiddleware)
 server.use(logger())
 server.use(cors())
+server.use(
+  "*",
+  bodyLimit({
+    maxSize: 100 * 1024 * 1024, // 100MB
+    onError: (c) => {
+      return c.json({ error: { message: "Payload Too Large" } }, 413)
+    },
+  }),
+)
 server.use(
   "*",
   createAuthMiddleware({
