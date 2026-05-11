@@ -89,6 +89,7 @@ export const handleWithChatCompletions = async (
   return streamSSE(c, async (stream) => {
     const streamState: AnthropicStreamState = {
       messageStartSent: false,
+      messageCompleted: false,
       contentBlockIndex: 0,
       contentBlockOpen: false,
       toolCalls: {},
@@ -115,6 +116,11 @@ export const handleWithChatCompletions = async (
           event: event.type,
           data: eventData,
         })
+      }
+
+      if (streamState.messageCompleted) {
+        logger.debug("Message completed, ending stream")
+        break
       }
     }
   })

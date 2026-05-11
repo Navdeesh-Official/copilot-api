@@ -22,41 +22,11 @@ import {
   encodeCompactionCarrierSignature,
   translateResponsesResultToAnthropic,
 } from "./responses-translation"
-
-const MAX_CONSECUTIVE_FUNCTION_CALL_WHITESPACE = 20
-
-class FunctionCallArgumentsValidationError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "FunctionCallArgumentsValidationError"
-  }
-}
-
-const updateWhitespaceRunState = (
-  previousCount: number,
-  chunk: string,
-): {
-  nextCount: number
-  exceeded: boolean
-} => {
-  let count = previousCount
-
-  for (const char of chunk) {
-    if (char === "\r" || char === "\n" || char === "\t") {
-      count += 1
-      if (count > MAX_CONSECUTIVE_FUNCTION_CALL_WHITESPACE) {
-        return { nextCount: count, exceeded: true }
-      }
-      continue
-    }
-
-    if (char !== " ") {
-      count = 0
-    }
-  }
-
-  return { nextCount: count, exceeded: false }
-}
+import {
+  FunctionCallArgumentsValidationError,
+  buildErrorEvent,
+  updateWhitespaceRunState,
+} from "./utils"
 
 export interface ResponsesStreamState {
   messageStartSent: boolean
@@ -173,6 +143,25 @@ const handleOutputItemAdded = (
   })
 
   if (initialArguments !== undefined && initialArguments.length > 0) {
+    const functionCallState =
+      state.functionCallStateByOutputIndex.get(outputIndex)
+    if (functionCallState) {
+      const { nextCount, exceeded } = updateWhitespaceRunState(
+        functionCallState.consecutiveWhitespaceCount,
+        initialArguments,
+      )
+      if (exceeded) {
+        return handleFunctionCallArgumentsValidationError(
+          new FunctionCallArgumentsValidationError(
+            "Received function call arguments initial containing more than 20 consecutive whitespace characters.",
+          ),
+          state,
+          events,
+        )
+      }
+      functionCallState.consecutiveWhitespaceCount = nextCount
+    }
+
     events.push({
       type: "content_block_delta",
       index: blockIndex,
@@ -336,6 +325,25 @@ const handleFunctionCallArgumentsDone = (
     typeof rawEvent.arguments === "string" ? rawEvent.arguments : undefined
 
   if (!state.blockHasDelta.has(blockIndex) && finalArguments) {
+    const functionCallState =
+      state.functionCallStateByOutputIndex.get(outputIndex)
+    if (functionCallState) {
+      const { nextCount, exceeded } = updateWhitespaceRunState(
+        functionCallState.consecutiveWhitespaceCount,
+        finalArguments,
+      )
+      if (exceeded) {
+        return handleFunctionCallArgumentsValidationError(
+          new FunctionCallArgumentsValidationError(
+            "Received function call arguments final containing more than 20 consecutive whitespace characters.",
+          ),
+          state,
+          events,
+        )
+      }
+      functionCallState.consecutiveWhitespaceCount = nextCount
+    }
+
     events.push({
       type: "content_block_delta",
       index: blockIndex,
@@ -652,14 +660,6 @@ const closeAllOpenBlocks = (
 
   state.functionCallStateByOutputIndex.clear()
 }
-
-export const buildErrorEvent = (message: string): AnthropicStreamEventData => ({
-  type: "error",
-  error: {
-    type: "api_error",
-    message,
-  },
-})
 
 const getBlockKey = (outputIndex: number, contentIndex: number): string =>
   `${outputIndex}:${contentIndex}`

@@ -9,7 +9,12 @@ import {
   type AnthropicStreamState,
 } from "./anthropic-types"
 import { THINKING_TEXT } from "./non-stream-translation"
-import { mapOpenAIStopReasonToAnthropic } from "./utils"
+import {
+  FunctionCallArgumentsValidationError,
+  buildErrorEvent,
+  mapOpenAIStopReasonToAnthropic,
+  updateWhitespaceRunState,
+} from "./utils"
 
 function isToolBlockOpen(state: AnthropicStreamState): boolean {
   if (!state.contentBlockOpen) {
@@ -93,6 +98,7 @@ function handleFinish(
         type: "message_stop",
       },
     )
+    state.messageCompleted = true
   }
 }
 
@@ -124,6 +130,7 @@ function handleToolCalls(
           id: toolCall.id,
           name: toolCall.function.name,
           anthropicBlockIndex,
+          consecutiveWhitespaceCount: 0,
         }
 
         events.push({
@@ -141,9 +148,37 @@ function handleToolCalls(
 
       if (toolCall.function?.arguments) {
         const toolCallInfo = state.toolCalls[toolCall.index]
+        const deltaArguments = toolCall.function.arguments
+
         // Tool call can still be empty
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        if (toolCallInfo) {
+        if (toolCallInfo && deltaArguments) {
+          const { nextCount, exceeded } = updateWhitespaceRunState(
+            toolCallInfo.consecutiveWhitespaceCount,
+            deltaArguments,
+          )
+
+          if (exceeded) {
+            if (state.contentBlockOpen) {
+              events.push({
+                type: "content_block_stop",
+                index: state.contentBlockIndex,
+              })
+              state.contentBlockOpen = false
+            }
+            state.messageCompleted = true
+            events.push(
+              buildErrorEvent(
+                new FunctionCallArgumentsValidationError(
+                  "Received function call arguments delta containing more than 20 consecutive whitespace characters.",
+                ).message,
+              ),
+            )
+            return events
+          }
+
+          toolCallInfo.consecutiveWhitespaceCount = nextCount
+
           events.push({
             type: "content_block_delta",
             index: toolCallInfo.anthropicBlockIndex,

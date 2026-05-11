@@ -208,6 +208,7 @@ export type AnthropicStreamEventData =
 // State for streaming translation
 export interface AnthropicStreamState {
   messageStartSent: boolean
+  messageCompleted: boolean
   contentBlockIndex: number
   contentBlockOpen: boolean
   thinkingBlockOpen: boolean
@@ -216,6 +217,7 @@ export interface AnthropicStreamState {
       id: string
       name: string
       anthropicBlockIndex: number
+      consecutiveWhitespaceCount: number
     }
   }
 }
